@@ -64,6 +64,8 @@ return {
     { "<leader>ae", "<cmd>AgentSessionSidebar<cr>", mode = { "n", "t" }, desc = "Toggle Agent Explorer (Sidebar)" },
     { "<leader>an", "<cmd>AgentSessionNew<cr>", desc = "New Agent Session (Interactive)" },
     { "<leader>aa", "<cmd>AgentSessionSelectAgent<cr>", desc = "Select & Launch Agent" },
+    { "<leader>aw", "<cmd>AgentSessionWorktree<cr>", desc = "New Agent in a Git Worktree" },
+    { "<leader>aW", "<cmd>AgentSessionWorktreeClean<cr>", desc = "Remove an Unused Git Worktree" },
     { "<leader>al", "<cmd>AgentSessionList<cr>", desc = "List Active Sessions" },
     { "]a", "<cmd>AgentSessionNext<cr>", mode = { "n", "t" }, desc = "Next Agent Session" },
     { "[a", "<cmd>AgentSessionPrev<cr>", mode = { "n", "t" }, desc = "Previous Agent Session" },
@@ -78,6 +80,14 @@ return {
   },
 }
 ```
+
+### One worktree per agent
+
+`:AgentSessionWorktree fix-login claude` (or `w` in the sidebar) creates the branch `fix-login` from your current `HEAD`, checks it out in `../<repo>.worktrees/fix-login`, and starts the agent there, so parallel agents never touch each other's files. An existing branch or worktree is reused. Leave the branch empty in the prompt to get a generated name. To skip the agent picker, map `:AgentSessionWorktree claude`.
+
+Uncommitted changes and ignored files (`.env`, `node_modules`) are not carried over.
+
+Deleting the session asks whether to keep the worktree or remove it. To clean up worktrees whose session is already gone, run `:AgentSessionWorktreeClean` (or `W` in the sidebar). Removing asks again if there is uncommitted work, and never deletes the branch. Ignored files in the worktree are deleted without a second question.
 
 ### Custom agents
 
@@ -173,13 +183,15 @@ For CLIs that can't pin an ID, use `discover = "codex"`, `discover = "agy"`, or 
 | `:AgentSessionNext` / `:AgentSessionPrev` | Cycle sessions in creation order |
 | `:AgentSessionGoto [N]` / `:AgentSession [N]` | Jump to session tab N |
 | `:AgentSessionNew [name] [agent]` | Start a session. A single argument matching an agent (`:AgentSessionNew codex`) picks the agent; otherwise it names the session. No arguments opens the agent picker. |
+| `:AgentSessionWorktree [branch] [agent]` | Start an agent in its own git worktree (see [One worktree per agent](#one-worktree-per-agent)). Asks for whatever is omitted. |
+| `:AgentSessionWorktreeClean` | Pick a worktree that no session is using and remove it. The branch is kept. |
 | `:AgentSessionSelectAgent` | Pick an agent and launch it |
 | `:AgentSessionList` | Pick a session to switch to |
 | `:AgentSessionSidebar` / `:AgentSessionTree` | Toggle the sidebar explorer |
 | `:AgentSessionPrompt [target] [prompt]` | Send a prompt to a session (picker if omitted). Alias: `:AgentSessionSendCommand` |
 | `:AgentSessionPipe [source] [target] [instruction]` | Send one session's output to another, with an optional instruction |
 | `:AgentSessionRename [name] [target]` | Rename the current or given session |
-| `:AgentSessionDelete [target]` | Stop and remove the current or given session |
+| `:AgentSessionDelete [target]` | Stop and remove the current or given session. Asks whether to remove its worktree, if it has one. |
 | `:AgentSessionRestore` | Relaunch the sessions saved for this project and resume their conversations (see [Restoring sessions](#restoring-sessions-after-a-restart)) |
 | `:AgentSessionRestore!` | Discard the saved sessions for this project |
 | `:AgentSessionSendLine` | Send `@file:line` (normal) or `@file:start-end` (visual) to the active session |
@@ -208,7 +220,7 @@ Full reference: `:help agent-session`.
 **Sidebar**
 
 - `<CR>` / `o`: open session, `z` / `Z`: open zoomed
-- `n`: new named session, `a`: pick agent and launch
+- `n`: new named session, `a`: pick agent and launch, `w`: new agent in a git worktree, `W`: remove an unused worktree
 - `r`: rename, `p`: send prompt, `P`: pipe output, `d` / `x`: delete
 - `e`: expand/collapse height, `+` / `-` / `>` / `<`: resize, `=`: reset size
 - `R`: refresh, `q` / `<Esc>`: close

@@ -88,7 +88,7 @@ Default options: >lua
 ==============================================================================
 4. COMMANDS                                           *agent-session-commands*
 
-:AgentSession [toggle|new|list|next|prev|goto|delete|rename|prompt|send]
+:AgentSession [toggle|new|worktree|worktree-clean|list|next|prev|goto|delete|rename|prompt|send]
     Main command router to manage agent sessions.
 
 :AgentSessionToggle
@@ -108,6 +108,16 @@ Default options: >lua
 
 :AgentSessionNew [name] [agent]
     Create and launch a new agent session.
+
+:AgentSessionWorktree [branch] [agent]
+    Start an agent in its own git worktree at `<repo>.worktrees/<branch>`.
+    Creates the branch from HEAD, or reuses an existing branch or worktree.
+    Asks for whatever is omitted. 
+    Deleting the session asks whether to remove the worktree too.
+
+:AgentSessionWorktreeClean
+    Pick a worktree that no session is using and remove it. Asks again if there
+    is uncommitted work. The branch is kept; ignored files are deleted.
 
 :AgentSessionSelectAgent
     Open interactive picker to select agent CLI and launch.
@@ -159,6 +169,12 @@ require("agent-session").setup(opts)
 
 require("agent-session").new_session(name, agent_name)
     Create a new agent session.
+
+require("agent-session").new_worktree_session(branch, agent_name)
+    Start an agent in its own git worktree.
+
+require("agent-session").clean_worktrees()
+    Pick a worktree that no session is using and remove it.
 
 require("agent-session").next_session(opts)
     Switch to next agent session.

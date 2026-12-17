@@ -45,6 +45,8 @@ require("lazy").setup({
       { "<leader>ae", "<cmd>AgentSessionSidebar<cr>", desc = "Toggle Agent Explorer (Sidebar)" },
       { "<leader>an", "<cmd>AgentSessionNew<cr>", desc = "New Agent Session (Interactive)" },
       { "<leader>aa", "<cmd>AgentSessionSelectAgent<cr>", desc = "Select & Launch Agent" },
+      { "<leader>aw", "<cmd>AgentSessionWorktree<cr>", desc = "New Agent in a Git Worktree" },
+      { "<leader>aW", "<cmd>AgentSessionWorktreeClean<cr>", desc = "Remove an Unused Git Worktree" },
       { "<leader>al", "<cmd>AgentSessionList<cr>", desc = "List Active Sessions" },
       { "<leader>ap", "<cmd>AgentSessionPrompt<cr>", desc = "Prompt / Command Target Session" },
       { "<leader>ar", "<cmd>AgentSessionRename<cr>", desc = "Rename Session" },
