@@ -47,6 +47,7 @@ see |agent-session-agents|. >lua
     require("agent-session").setup({
       session_dir = vim.fn.stdpath("data") .. "/agent-sessions",
       default_agent = "claude",
+      icon_set = "nerd", -- or "lobe", see |agent-session-agents|
       ui = {
         position = "vsplit", -- "float" | "split" | "vsplit"
         width = 0.35, -- below 1: fraction of the screen, otherwise columns
@@ -148,8 +149,39 @@ Icons and colors can also be set by agent name: >lua
 Colors use the highlight group `AgentSessionAgent<name>`, for example
 `AgentSessionAgentclaude`. A colorscheme can override it.
 
-Icons are text, so a real logo needs a font. Build the SVG into an icon font,
-map it in your terminal, and use its codepoint: >lua
+For real brand logos (Claude, Codex, Gemini, Copilot, DeepSeek, ...):
+
+1. Install `lobe-icons.ttf` from https://github.com/hschne/lobe-icons-font and
+   restart your terminal.
+2. Run this in a shell. It must print three logos: >sh
+    printf '\U000F4036 \U000F403E \U000F406B\n'
+<
+3. Set the option: >lua
+    icon_set = "lobe"
+<
+If step 2 prints boxes or nothing, your terminal does not look for the glyphs
+in other fonts. Fix it for your terminal:
+
+- kitty, in `kitty.conf`: >
+    symbol_map U+F4000-U+F47FF lobe-icons
+<
+- Ghostty, in its config file: >
+    font-codepoint-map = U+F4000-U+F47FF=lobe-icons
+<
+- Warp, or any terminal without such a setting: merge the logos into a copy of
+  your terminal font. This needs https://docs.astral.sh/uv/ and a static `.ttf`
+  font. For example, on macOS with lazy.nvim: >sh
+    cd ~/Library/Fonts    # Linux: usually ~/.local/share/fonts
+    uv run ~/.local/share/nvim/lazy/agent-session.nvim/scripts/merge-lobe-icons.py \
+      lobe-icons.ttf JetBrainsMonoNerdFontMono-*.ttf
+<
+  This writes `*-Lobe.ttf` files next to your font, which is not changed.
+  Restart the terminal and select the font name that the script prints.
+
+Agents without a logo in that font keep their default icon.
+
+For any other logo, build the SVG into an icon font, map it in your terminal,
+and use its codepoint: >lua
     agent_icons = { claude = "\u{100000}" }
 <
 Use `U+100000` to `U+10FFFD`, which Nerd Fonts does not occupy.

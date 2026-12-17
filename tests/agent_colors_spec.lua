@@ -27,6 +27,16 @@ assert(config.get_agent_icon("claude") == "Y", "agents[].icon should win")
 config.setup({})
 assert(config.get_agent_icon("claude") == "✻", "defaults lost")
 
+-- icon_set = "lobe": brand logos, per-agent fallback, aliases, user override, safe notifications
+config.setup({ icon_set = "lobe", agent_icons = { kimi = "K" } })
+assert(config.get_agent_icon("codex") == "\u{F403E}", "lobe logo not used")
+assert(config.get_agent_icon("codex-work") == "\u{F403E}", "alias must use the icon set")
+assert(config.get_agent_icon("my-copilot") == "\u{F4070}", "copilot must not match pi")
+assert(config.get_agent_icon("aider") == config.defaults.agent_icons.aider, "no logo: use default")
+assert(config.get_agent_icon("kimi") == "K", "user icon must beat the icon set")
+assert(config.get_notification_icon("claude") == "✻", "PUA logo leaked into notifications")
+config.setup({})
+
 -- render a real sidebar and verify the brand hl covers exactly the agent icon bytes.
 -- "\u{100000}" is the plane-16 private-use codepoint the README suggests for custom
 -- logo fonts: 4 bytes, so it also guards the byte-offset math against wide glyphs.
