@@ -290,6 +290,16 @@ local function setup_keymaps(bufnr)
     end)
   end, map_opts)
 
+  -- w: New agent in its own git worktree
+  vim.keymap.set("n", "w", function()
+    require("agent-session").new_worktree_session()
+  end, map_opts)
+
+  -- W: Remove a git worktree that no session is using
+  vim.keymap.set("n", "W", function()
+    require("agent-session").clean_worktrees()
+  end, map_opts)
+
   -- a: Pick agent & launch
   vim.keymap.set("n", "a", function()
     require("agent-session").select_agent(function(agent_name)
@@ -330,22 +340,14 @@ local function setup_keymaps(bufnr)
   vim.keymap.set("n", "d", function()
     local s = get_cursor_session()
     if s then
-      vim.ui.select({ "Yes", "No" }, {
-        prompt = "Delete session " .. s.name .. " (" .. s.id .. ")?",
-      }, function(choice)
-        if choice == "Yes" then
-          session_mod.delete(s.id)
-          M.render()
-        end
-      end)
+      require("agent-session")._delete(s, M.render, true)
     end
   end, map_opts)
 
   vim.keymap.set("n", "x", function()
     local s = get_cursor_session()
     if s then
-      session_mod.delete(s.id)
-      M.render()
+      require("agent-session")._delete(s, M.render)
     end
   end, map_opts)
 

@@ -32,6 +32,10 @@ vim.api.nvim_create_user_command("AgentSession", function(opts)
     agent_session.toggle_zoom()
   elseif subcmd == "new" then
     agent_session.new_session(args[2], args[3])
+  elseif subcmd == "worktree" then
+    agent_session.new_worktree_session(args[2], args[3])
+  elseif subcmd == "worktree-clean" then
+    agent_session.clean_worktrees()
   elseif subcmd == "list" then
     agent_session.list_sessions()
   elseif subcmd == "next" then
@@ -133,6 +137,8 @@ end, {
       "toggle-layout",
       "maximize",
       "new",
+      "worktree",
+      "worktree-clean",
       "list",
       "next",
       "prev",
@@ -161,7 +167,7 @@ end, {
     elseif (#l == 2 and has_trailing_space) or (#l == 3 and not has_trailing_space) then
       local sub = l[2]
       local lead = has_trailing_space and "" or (l[3] or "")
-      if sub == "new" or sub == "agent" then
+      if sub == "new" or sub == "worktree" or sub == "agent" then
         local config = require("agent-session.config").get()
         local agents = vim.tbl_keys(config.agents or {})
         return vim.tbl_filter(function(item)
@@ -226,6 +232,24 @@ end, {
   end,
   desc = "Create a new agent session (e.g. :AgentSessionNew agy)",
 })
+
+-- :AgentSessionWorktree [branch] [agent]
+vim.api.nvim_create_user_command("AgentSessionWorktree", function(opts)
+  agent_session.new_worktree_session(opts.fargs[1], opts.fargs[2])
+end, {
+  nargs = "*",
+  complete = function(lead)
+    local agents = vim.tbl_keys(require("agent-session.config").get().agents or {})
+    return vim.tbl_filter(function(item)
+      return vim.startswith(item, lead)
+    end, agents)
+  end,
+  desc = "Start an agent in its own git worktree (e.g. :AgentSessionWorktree fix-login claude)",
+})
+
+vim.api.nvim_create_user_command("AgentSessionWorktreeClean", function()
+  agent_session.clean_worktrees()
+end, { desc = "Pick a git worktree without a session and remove it" })
 
 vim.api.nvim_create_user_command("AgentSessionSelectAgent", function()
   agent_session.select_agent()

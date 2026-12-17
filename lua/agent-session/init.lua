@@ -84,11 +84,17 @@ function M.restore_sessions(opts)
 
   local restored, failed, current = {}, {}, nil
   for _, entry in ipairs(pending) do
-    local ok, sess = pcall(session.create, unique_session_name(entry.name), entry.agent, {
-      cwd = entry.cwd,
-      resume_id = entry.agent_session_id,
-      created_at = entry.created_at,
-    })
+    local ok, sess
+    if entry.cwd and vim.fn.isdirectory(entry.cwd) == 0 then
+      -- e.g. a removed worktree: never fall back to running its agent in the main checkout
+      ok, sess = false, "directory no longer exists: " .. entry.cwd
+    else
+      ok, sess = pcall(session.create, unique_session_name(entry.name), entry.agent, {
+        cwd = entry.cwd,
+        resume_id = entry.agent_session_id,
+        created_at = entry.created_at,
+      })
+    end
     if ok and sess then
       table.insert(restored, sess)
       if entry.name == current_name then
@@ -160,6 +166,48 @@ function M.new_session(name, agent_name)
   local sess = session.create(name, agent_name)
   ui.open(sess, { focus_input = true })
   return sess
+end
+
+---Start an agent in its own git worktree, creating the branch and worktree when needed.
+---Asks for whatever is missing; nothing is created if a prompt is cancelled.
+---@param branch? string Branch name, also the session name. A lone configured agent name picks the agent instead.
+---@param agent_name? string
+function M.new_worktree_session(branch, agent_name)
+  if branch and not agent_name and (config.get().agents or {})[branch] then
+    branch, agent_name = nil, branch
+  end
+
+  local function launch(agent)
+    local path, err = require("agent-session.worktree").ensure(branch)
+    if not path then
+      vim.notify("[agent-session] Failed to create worktree: " .. err, vim.log.levels.ERROR)
+      return
+    end
+    local sess = session.create(unique_session_name(branch), agent, { cwd = path })
+    ui.open(sess, { focus_input = true })
+    vim.notify(string.format("[agent-session] '%s' is working in %s", sess.name, path), vim.log.levels.INFO)
+  end
+
+  local function with_branch(input)
+    if not input then
+      return
+    end
+    branch = vim.trim(input):gsub("%s+", "-")
+    if branch == "" then
+      branch = os.date("agent-%m%d-%H%M%S")
+    end
+    if agent_name then
+      launch(agent_name)
+    else
+      ui.select_agent(launch)
+    end
+  end
+
+  if branch then
+    with_branch(branch)
+  else
+    vim.ui.input({ prompt = "Worktree branch (empty = auto): " }, with_branch)
+  end
 end
 
 ---Open interactive picker to select an agent
@@ -684,15 +732,111 @@ function M.rename_session(new_name, target)
   end
 end
 
+local REMOVE_NOTE = "branch is kept, ignored files are deleted"
+
+---Remove a worktree, asking again before anything uncommitted is lost
+---@param main string Main checkout
+---@param path string
+local function remove_worktree(main, path)
+  local worktree = require("agent-session.worktree")
+  local function report(ok, err)
+    if ok then
+      vim.notify("[agent-session] Removed worktree " .. path, vim.log.levels.INFO)
+    else
+      vim.notify("[agent-session] Failed to remove worktree: " .. err, vim.log.levels.ERROR)
+    end
+  end
+
+  local ok, err = worktree.remove(main, path)
+  if ok then
+    return report(true)
+  end
+  vim.notify("[agent-session] Worktree not removed: " .. err, vim.log.levels.WARN)
+  vim.ui.select({ "Keep worktree", "Force remove" }, {
+    prompt = "Force remove " .. path .. "? Unsaved work in it is lost for good:",
+  }, function(choice)
+    if choice == "Force remove" then
+      report(worktree.remove(main, path, true))
+    end
+  end)
+end
+
+---Delete a session. If it is the only one working in a linked git worktree, first ask
+---whether to remove that too; dismissing the question keeps the session.
+---@param s Session
+---@param on_deleted? fun()
+---@param confirm? boolean Also ask before deleting a session that has no worktree
+function M._delete(s, on_deleted, confirm)
+  local tree, main = require("agent-session.worktree").owned_by(s)
+
+  local function delete()
+    session.delete(s.id)
+    if on_deleted then
+      on_deleted()
+    end
+  end
+
+  if tree then
+    local remove = "Remove worktree (" .. REMOVE_NOTE .. ")"
+    vim.ui.select({ "Keep worktree", remove }, {
+      prompt = string.format("Delete session '%s'. Its worktree %s:", s.name, tree.path),
+    }, function(choice)
+      if not choice then
+        return
+      end
+      delete()
+      if choice == remove then
+        -- Let the agent exit first, so it cannot write files while they are being removed
+        pcall(vim.fn.jobwait, { s.job_id }, 3000)
+        remove_worktree(main, tree.path)
+      end
+    end)
+  elseif confirm then
+    vim.ui.select({ "Yes", "No" }, {
+      prompt = "Delete session " .. s.name .. " (" .. s.id .. ")?",
+    }, function(choice)
+      if choice == "Yes" then
+        delete()
+      end
+    end)
+  else
+    delete()
+  end
+end
+
+---Pick a worktree that no session is working in and remove it
+function M.clean_worktrees()
+  local trees, main, err = require("agent-session.worktree").unused(vim.fn.getcwd())
+  if not main then
+    vim.notify("[agent-session] Failed to list worktrees: " .. err, vim.log.levels.ERROR)
+    return
+  end
+  if #trees == 0 then
+    vim.notify("[agent-session] No unused worktrees. Those with a session are not listed.", vim.log.levels.INFO)
+    return
+  end
+  vim.ui.select(trees, {
+    prompt = "Remove worktree (" .. REMOVE_NOTE .. "):",
+    format_item = function(tree)
+      return (tree.branch or "(detached)") .. " - " .. tree.path
+    end,
+  }, function(tree)
+    if tree then
+      remove_worktree(main, tree.path)
+    end
+  end)
+end
+
 ---Delete the current or specified session
 ---@param target? string Session name or ID (defaults to current active session)
 function M.delete_session(target)
   local sess = (target and session.find(target)) or session.get_current()
 
   local function do_delete(s)
-    ui.close_window()
-    session.delete(s.id)
-    vim.notify(string.format("[agent-session] Deleted session '%s' (%s)", s.name, s.id), vim.log.levels.INFO)
+    M._delete(s, function()
+      ui.close_window()
+      vim.notify(string.format("[agent-session] Deleted session '%s' (%s)", s.name, s.id), vim.log.levels.INFO)
+    end)
   end
 
   if sess then
