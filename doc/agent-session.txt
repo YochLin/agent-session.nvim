@@ -3,20 +3,27 @@
 ==============================================================================
 CONTENTS                                               *agent-session-contents*
 
-    1. Introduction ............................... |agent-session-intro|
-    2. Installation ............................... |agent-session-installation|
-    3. Configuration .............................. |agent-session-config|
-    4. Commands ................................... |agent-session-commands|
-    5. Lua API .................................... |agent-session-api|
+    1. Introduction .............................. |agent-session-intro|
+    2. Installation .............................. |agent-session-installation|
+    3. Configuration ............................. |agent-session-config|
+    4. Agents .................................... |agent-session-agents|
+    5. Restoring sessions ........................ |agent-session-restore|
+    6. Commands .................................. |agent-session-commands|
+    7. Keymaps ................................... |agent-session-keymaps|
+    8. Statusline ................................ |agent-session-statusline|
+    9. Lua API ................................... |agent-session-api|
 
 ==============================================================================
-1. INTRODUCTION                                           *agent-session-intro*
+1. INTRODUCTION                                          *agent-session-intro*
 
-agent-session.nvim is a Neovim plugin for managing multiple AI agent sessions
-(e.g., Claude CLI, custom LLM CLI tools) within floating or split windows.
+agent-session.nvim runs AI agent CLIs (Claude Code, Codex, Gemini, or any other
+command) as terminal sessions in floating or split windows.
+
+A session is `running` while it produces output, `idle` after `idle_timeout` ms
+of silence, and `stopped` when its process exits.
 
 ==============================================================================
-2. INSTALLATION                                    *agent-session-installation*
+2. INSTALLATION                                   *agent-session-installation*
 
 Using lazy.nvim: >lua
     {
@@ -25,7 +32,7 @@ Using lazy.nvim: >lua
         default_agent = "claude",
       },
       keys = {
-        { "<leader>as", "<cmd>AgentSessionToggle<cr>", desc = "Toggle Agent Session" },
+        { "<leader>at", "<cmd>AgentSessionToggle<cr>", desc = "Toggle Agent Session" },
         { "<leader>an", "<cmd>AgentSessionNew<cr>", desc = "New Agent Session" },
         { "<leader>al", "<cmd>AgentSessionList<cr>", desc = "List Agent Sessions" },
       },
@@ -33,60 +40,168 @@ Using lazy.nvim: >lua
 <
 
 ==============================================================================
-3. CONFIGURATION                                         *agent-session-config*
+3. CONFIGURATION                                        *agent-session-config*
 
-Default options: >lua
+Default options. `agents`, `agent_icons` and `agent_colors` also have defaults;
+see |agent-session-agents|. >lua
     require("agent-session").setup({
       session_dir = vim.fn.stdpath("data") .. "/agent-sessions",
       default_agent = "claude",
-      agent_icons = {
-        claude = "✻",
-        agy = "",
-        codex = "󰡨",
-        gemini = "󰛄",
-        dsh = "🐋",
-        deepseek = "🐋",
-        pi = "π",
-        omp = "π",
-        kimi = "🌙",
-        copilot = "",
-        aider = "🤖",
-        sh = "",
-      },
-      agents = {
-        claude = {
-          cmd = "claude",
-          args = {},
-          env = {},
-          icon = "✻",
-        },
-      },
       ui = {
-        position = "vsplit", -- "float", "split", "vsplit"
-        width = 0.35,
+        position = "vsplit", -- "float" | "split" | "vsplit"
+        width = 0.35, -- below 1: fraction of the screen, otherwise columns
         height = 0.8,
+        float_width = 0.85, -- size in float / zoom mode
+        float_height = 0.85,
+        split_width = nil, -- size in vsplit mode (nil = width)
+        split_height = nil, -- size in split mode (nil = height)
         border = "rounded",
         title = " Agent Session ",
+        tabbar = true, -- session tab bar at the top of the window
+        restore_view = true, -- keep scroll position and mode on switch
         terminal_mappings = {
           enabled = true,
           escape = "<C-\\><C-\\>",
         },
       },
-      idle_timeout = 1500,
+      sidebar = {
+        -- "auto" docks under neo-tree / nvim-tree if open, else left
+        position = "auto", -- "auto" | "left" | "bottom-left"
+        width = 0.20,
+        height = 0.35,
+      },
+      spinner = {
+        enabled = true,
+        interval = 80, -- ms between frames
+        frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
+      },
+      idle_timeout = 1500, -- ms of silence before a session is idle
       notifications = {
         enabled = true,
         on_idle = true,
         on_exit = true,
-        idle_delay = 2000,
-        cooldown = 4000,
-        unfocused_only = true,
-        terminal = "auto",
+        idle_delay = 2000, -- ms a session must stay idle before notifying
+        cooldown = 4000, -- min ms between notifications per session
+        unfocused_only = true, -- skip sessions visible in a window
+        terminal = "auto", -- "auto" | true | "osc777" | "osc9" | false
+        system = "auto", -- osascript / notify-send: "auto" | true | false
+      },
+      status_icons = {
+        running = "⚡",
+        idle = "🟢",
+        stopped = "⚪",
+      },
+      hooks = {
+        on_session_start = nil, -- function(session)
+        on_session_exit = nil, -- function(session, exit_code)
+        on_status_change = nil, -- function(session, new_status, old_status)
+      },
+      persist = {
+        enabled = true, -- save open sessions per project
+        auto_restore = "ask", -- "ask" | true (silently) | false (manually)
+        max_age_days = 30, -- prune other projects' files (0 = never)
+      },
+      auto_title = {
+        enabled = true, -- name unnamed sessions after their first prompt
+        max_length = 24,
+        format = nil, -- function(prompt, session): string|nil
       },
     })
 <
+`auto_title.format` runs on Enter, so keep it fast. Returning nil uses the
+truncated prompt. For an async title, return nil and later call
+`require("agent-session.session").rename(session.id, title)`.
+
+Global keymaps for normal and terminal mode are set with `keymaps`. None are
+set by default: >lua
+    keymaps = {
+      toggle = "<M-a>",
+      zoom = "<M-z>",
+      sidebar = "<M-e>",
+      next = "<M-]>",
+      prev = "<M-[>",
+    }
+<
 
 ==============================================================================
-4. COMMANDS                                           *agent-session-commands*
+4. AGENTS                                               *agent-session-agents*
+
+Preconfigured agents: `claude`, `codex`, `gemini`, `copilot`, `aider`, `kimi`,
+`deepseek`, `dsh`, `pi`, `omp`, `agy`, and `sh` (your shell). Any other command
+on your `$PATH` also works by name.
+
+Add or override agents: >lua
+    agents = {
+      opus = {
+        cmd = "claude",
+        args = { "--model", "opus" },
+        env = {},
+        icon = "✻",
+        color = "#d97757",
+      },
+    }
+<
+Icons and colors can also be set by agent name: >lua
+    agent_icons = { opus = "✻" },
+    agent_colors = { opus = "#d97757" },
+<
+Colors use the highlight group `AgentSessionAgent<name>`, for example
+`AgentSessionAgentclaude`. A colorscheme can override it.
+
+Icons are text, so a real logo needs a font. Build the SVG into an icon font,
+map it in your terminal, and use its codepoint: >lua
+    agent_icons = { claude = "\u{100000}" }
+<
+Use `U+100000` to `U+10FFFD`, which Nerd Fonts does not occupy.
+
+==============================================================================
+5. RESTORING SESSIONS                                  *agent-session-restore*
+
+Open sessions are saved per project, keyed by the directory Neovim was started
+in, under `session_dir/projects/`. On the next start in that directory,
+`persist.auto_restore` decides whether to ask, restore, or do nothing.
+|:AgentSessionRestore| restores them at any time.
+
+Names and working directories are kept. These agents also resume their
+conversation, if you sent at least one message:
+
+    Agent     Conversation ID                     Resumed with ~
+    claude    set at launch (`--session-id`)        `claude --resume <id>`
+    codex     read from `~/.codex/sessions/`        `codex resume <id>`
+    agy       read from its `history.jsonl`         `agy --conversation <id>`
+
+Other agents start a new conversation.
+
+Saved sessions are removed when you restore them, discard them with
+`:AgentSessionRestore!`, or close every session. Sessions started before
+restoring are added to the saved ones. Files of other projects are pruned after
+`persist.max_age_days`. The CLIs' own history is never touched.
+
+To make a custom agent resumable, give it a `resume` table: >lua
+    agents = {
+      opus = {
+        cmd = "claude",
+        args = { "--model", "opus" },
+        resume = {
+          -- args that set the conversation ID at launch
+          assign = function(id) return { "--session-id", id } end,
+          -- args that resume it
+          args = function(id) return { "--resume", id } end,
+          -- optional: whether the CLI has written that conversation yet
+          exists = function(id)
+            local dir = vim.env.HOME .. "/.claude/projects/*/"
+            return vim.fn.glob(dir .. id .. ".jsonl") ~= ""
+          end,
+        },
+      },
+    }
+<
+If the CLI cannot set an ID at launch, replace `assign` with `discover`:
+`"codex"`, `"agy"`, or `function(session, claimed)` returning the ID or nil.
+Set `resume = false` to always start a new conversation.
+
+==============================================================================
+6. COMMANDS                                           *agent-session-commands*
 
 :AgentSession [toggle|new|worktree|worktree-clean|list|next|prev|goto|delete|rename|prompt|send]
     Main command router to manage agent sessions.
@@ -107,12 +222,14 @@ Default options: >lua
     Switch directly to agent session by tab index number.
 
 :AgentSessionNew [name] [agent]
-    Create and launch a new agent session.
+    Start a session. A single argument that matches an agent picks the agent;
+    otherwise it names the session. No arguments opens the agent picker.
 
 :AgentSessionWorktree [branch] [agent]
     Start an agent in its own git worktree at `<repo>.worktrees/<branch>`.
     Creates the branch from HEAD, or reuses an existing branch or worktree.
-    Asks for whatever is omitted. 
+    Asks for whatever is omitted; an empty branch gets a generated name.
+    Uncommitted changes and ignored files are not carried over.
     Deleting the session asks whether to remove the worktree too.
 
 :AgentSessionWorktreeClean
@@ -135,16 +252,20 @@ Default options: >lua
     Alias for `:AgentSessionPrompt`.
 
 :AgentSessionPipe [source] [target] [instruction]
-    Pipe output from one session into another session with optional instruction.
+    Send the last 60 lines of one session to another, with an optional
+    instruction. With a range, send those lines instead. Output over 35 lines is
+    saved to a file and sent as an `@file` reference.
 
 :AgentSessionRename [name] [target]
     Rename current session or specified session.
 
 :AgentSessionDelete [target]
-    Terminate and remove session.
+    Stop and remove the current or given session. Asks whether to remove its
+    worktree, if it has one.
 
-:AgentSessionRestore [!]
-    Restore saved sessions for this project. With [!], discards saved sessions.
+:AgentSessionRestore[!]                                 *:AgentSessionRestore*
+    Restore saved sessions for this project. With [!], discard them instead.
+    See |agent-session-restore|.
 
 :AgentSessionSendLine
     Send `@file:line` (or `@file:start-end`) to the active session.
@@ -158,11 +279,61 @@ Default options: >lua
 :AgentSessionSendFileTo [target]
     Send `@file` directly to a chosen target session.
 
-:AgentSessionTestNotify [msg]
-    Send a test desktop notification to host terminal (Warp, Ghostty, etc.) via OSC.
+:AgentSessionTestNotify [delay] [msg]
+    Send a test desktop notification, after [delay] seconds if given.
 
-=============================================================================
-5. LUA API                                                 *agent-session-api*
+==============================================================================
+7. KEYMAPS                                             *agent-session-keymaps*
+
+Session window, terminal mode:
+
+    <C-\><C-\>                Back to normal mode, without sending <Esc>
+
+Session window, normal mode:
+
+    z  Z  <C-w>z  <C-w>m      Toggle zoom
+    q  <Esc>                  Hide the window
+    ]a  ]b  ]s                Next session
+    [a  [b  [s                Previous session
+    1-9  1gt-9gt  ]1-]9       Jump to session tab 1-9
+    R                         Rename session
+    i  a                      Back to terminal input
+
+Sidebar:
+
+    <CR>  o                   Open session
+    z  Z                      Open session zoomed
+    n                         New named session
+    a                         Pick an agent and launch it
+    w                         New agent in a git worktree
+    W                         Remove an unused worktree
+    r                         Rename session
+    p                         Send prompt
+    P                         Pipe output
+    d  x                      Delete session
+    e                         Expand / collapse
+    +  -  >  <                Resize
+    =                         Reset size
+    R                         Refresh
+    q  <Esc>                  Close
+
+==============================================================================
+8. STATUSLINE                                       *agent-session-statusline*
+
+lualine: >lua
+    require("lualine").setup({
+      sections = {
+        lualine_x = { require("agent-session.statusline").lualine() },
+      },
+    })
+<
+Heirline / AstroNvim: `require("agent-session").astronvim_component()`
+
+Anything else: `require("agent-session").status()` returns the current session's
+icon and status, or an empty string.
+
+==============================================================================
+9. LUA API                                                 *agent-session-api*
 
 require("agent-session").setup(opts)
     Initialize plugin with custom configuration.
