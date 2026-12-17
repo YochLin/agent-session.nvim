@@ -664,7 +664,8 @@ function M.create(name, agent_name, create_opts)
   create_opts = create_opts or {}
   local opts = config.get()
   local id = generate_id()
-  local titled = name ~= nil
+  -- A resumed conversation's next prompt ("continue") says nothing about its topic
+  local titled = name ~= nil or create_opts.resume_id ~= nil
   name = name or ("session-" .. os.date("%m%d-%H%M"))
   agent_name = agent_name or opts.default_agent or "claude"
 
