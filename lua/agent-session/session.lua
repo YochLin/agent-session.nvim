@@ -22,6 +22,7 @@ local M = {}
 ---@field _ready boolean|nil Whether startup has settled and session is ready for tasks
 ---@field _busy boolean|nil Whether an active task is running (set on input/output after ready)
 ---@field _user_submitted boolean|nil Whether user explicitly submitted input (via Enter or send_text)
+---@field _titled boolean|nil Whether the session has a name auto-titling must keep (given at creation or renamed)
 ---@field cwd string Working directory the agent process was started in
 ---@field agent_session_id string|nil The agent CLI's own conversation ID (used to resume after restart)
 ---@field _has_conversation boolean|nil Whether agent_session_id points at a real, resumable conversation
@@ -663,6 +664,7 @@ function M.create(name, agent_name, create_opts)
   create_opts = create_opts or {}
   local opts = config.get()
   local id = generate_id()
+  local titled = name ~= nil
   name = name or ("session-" .. os.date("%m%d-%H%M"))
   agent_name = agent_name or opts.default_agent or "claude"
 
@@ -731,6 +733,7 @@ function M.create(name, agent_name, create_opts)
     _ready = false,
     _busy = false,
     _user_submitted = false,
+    _titled = titled,
     cwd = cwd,
     agent_session_id = agent_session_id,
     _has_conversation = resumed,
@@ -743,6 +746,11 @@ function M.create(name, agent_name, create_opts)
 
   -- When user submits input in terminal mode (Enter / Ctrl-m), mark task as active
   local function on_terminal_submit()
+    -- The TUI still shows the typed prompt on the cursor line until <CR> reaches it.
+    -- pcall: an error here would swallow the user's Enter key.
+    if not session._titled then
+      pcall(M.auto_title, session, vim.api.nvim_get_current_line())
+    end
     session._user_submitted = true
     session._ready = true
     session._busy = true
@@ -932,6 +940,7 @@ function M.rename(id, new_name)
   end
 
   session.name = new_name
+  session._titled = true -- any rename, manual or automatic, stops auto-titling
   if vim.api.nvim_buf_is_valid(session.bufnr) then
     pcall(vim.api.nvim_buf_set_name, session.bufnr, "agent-session://" .. new_name .. " (" .. id .. ")")
   end
@@ -972,11 +981,64 @@ function M.send_text(id, text, submit)
     session._user_submitted = true
     M.set_status(session, "running")
     persist.on_submit(session)
+    if not session._titled then
+      pcall(M.auto_title, session, text)
+    end
   end
 
   if session.job_id > 0 then
     vim.fn.chansend(session.job_id, submit and (text .. "\n") or text)
   end
+end
+
+---First non-empty line of submitted text, minus TUI box borders and prompt markers
+---@param text string
+---@return string
+function M.clean_prompt(text)
+  local line = ""
+  for l in M.strip_ansi(text):gmatch("[^\n]+") do
+    -- Box-drawing characters U+2500-U+257F (input box borders of Claude Code etc.)
+    l = vim.trim((l:gsub("\226\148[\128-\191]", ""):gsub("\226\149[\128-\191]", "")))
+    if l ~= "" then
+      line = l
+      break
+    end
+  end
+  for _, p in ipairs({ "❯", "›", ">", "$", "%" }) do
+    if vim.startswith(line, p) then
+      line = vim.trim(line:sub(#p + 1))
+      break
+    end
+  end
+  return (line:gsub("%s+", " "))
+end
+
+---Name a session after its first prompt, unless it was named or already titled
+---@param session Session
+---@param text string
+function M.auto_title(session, text)
+  local cfg = config.get().auto_title or {}
+  if session._titled or not cfg.enabled then
+    return
+  end
+  local prompt = M.clean_prompt(text or "")
+  if prompt == "" then
+    return
+  end
+  session._titled = true
+  local title
+  if cfg.format then
+    local ok, custom = pcall(cfg.format, prompt, session)
+    title = ok and custom or nil
+  end
+  if not title or title == "" then
+    local max = cfg.max_length or 24
+    title = vim.fn.strchars(prompt) > max and (vim.trim(vim.fn.strcharpart(prompt, 0, max)) .. "…") or prompt
+  end
+  -- Deferred: callers run inside an expr mapping (textlock), and rename touches the buffer name
+  vim.schedule(function()
+    M.rename(session.id, title)
+  end)
 end
 
 ---Strip ANSI escape codes, OSC sequences, and carriage returns from text
