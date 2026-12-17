@@ -2,6 +2,7 @@
 ---@field session_dir? string Directory to save session metadata and logs
 ---@field default_agent? string Default agent type (e.g. "claude", "custom")
 ---@field agents? table<string, AgentDefinition> Pre-configured agent commands & options
+---@field icon_set? "nerd"|"lobe" Default agent icons: Nerd Font glyphs, or real brand logos from the lobe-icons font (default: "nerd")
 ---@field agent_icons? table<string, string> Icon mappings per agent CLI type (e.g. { claude = "✻", agy = "" })
 ---@field agent_colors? table<string, string> Brand color per agent CLI, used to highlight its icon (e.g. { claude = "#d97757" })
 ---@field keymaps? AgentSessionKeymapsConfig Global keymaps working seamlessly across normal & terminal mode
@@ -49,7 +50,7 @@
 ---@field args? string[] Additional CLI arguments
 ---@field color? string Brand color for this agent's icon (hex, e.g. "#d97757")
 ---@field resume? AgentResumeConfig|false How to resume this agent's conversation after a Neovim restart (false disables)
----@field icon? string Icon or logo symbol for this agent CLI (e.g. "✻", "", "󰡨")
+---@field icon? string Icon or logo symbol for this agent CLI (e.g. "✻", "", "󰋙")
 
 ---@class AgentResumeConfig
 ---@field assign? fun(id: string): string[] Args that pin a pre-generated UUID as the conversation ID at launch
@@ -86,17 +87,18 @@ local M = {}
 M.defaults = {
   session_dir = vim.fn.stdpath("data") .. "/agent-sessions",
   default_agent = "claude",
+  icon_set = "nerd", -- "lobe" uses real brand logos, requires the lobe-icons font
   agent_icons = {
     -- Anthropic
     claude = "✻",
     -- Google Antigravity & Gemini
     agy = "",
     antigravity = "",
-    gemini = "󰛄",
+    gemini = "󰫢",
     -- OpenAI
-    codex = "󰡨",
-    chatgpt = "󰡨",
-    openai = "󰡨",
+    codex = "󰋙",
+    chatgpt = "󰋙",
+    openai = "󰋙",
     -- DeepSeek
     dsh = "🐋",
     deepseek = "🐋",
@@ -112,7 +114,7 @@ M.defaults = {
     -- Aider
     aider = "🤖",
     -- Qwen
-    qwen = "󰊤",
+    qwen = "󰋘",
     -- Shell
     sh = "",
     bash = "",
@@ -159,7 +161,6 @@ M.defaults = {
           return vim.fn.glob(dir .. "/projects/*/" .. id .. ".jsonl") ~= ""
         end,
       },
-      icon = "✻",
     },
     agy = {
       cmd = "agy",
@@ -176,7 +177,6 @@ M.defaults = {
           return uv.fs_stat(home .. "/conversations/" .. id .. ".db") ~= nil
         end,
       },
-      icon = "",
     },
     codex = {
       cmd = "codex",
@@ -188,61 +188,51 @@ M.defaults = {
           return { "resume", id }
         end,
       },
-      icon = "󰡨",
     },
     gemini = {
       cmd = "gemini",
       args = {},
       env = {},
-      icon = "󰛄",
     },
     dsh = {
       cmd = "dsh",
       args = {},
       env = {},
-      icon = "🐋",
     },
     deepseek = {
       cmd = "deepseek",
       args = {},
       env = {},
-      icon = "🐋",
     },
     pi = {
       cmd = "pi",
       args = {},
       env = {},
-      icon = "π",
     },
     omp = {
       cmd = "omp",
       args = {},
       env = {},
-      icon = "π",
     },
     kimi = {
       cmd = "kimi",
       args = {},
       env = {},
-      icon = "🌙",
     },
     copilot = {
       cmd = "copilot",
       args = {},
       env = {},
-      icon = "",
     },
     aider = {
       cmd = "aider",
       args = {},
       env = {},
-      icon = "🤖",
     },
     sh = {
       cmd = vim.o.shell,
       args = {},
       env = {},
-      icon = "",
     },
   },
   ui = {
@@ -337,7 +327,7 @@ end
 
 ---Look up a per-agent attribute in one config table, checking the agent definition
 ---before the flat map. Both are consulted on the raw user table before the defaults,
----so `agent_icons = { claude = ... }` is not shadowed by the default `agents.claude.icon`.
+---so a user's flat map is never shadowed by a default agent definition.
 ---@param source? AgentSessionConfig
 ---@param agent_name string
 ---@param field string Key on the agent definition ("icon", "color")
@@ -379,6 +369,56 @@ function M.get_agent_hl(agent_name)
   return group
 end
 
+---Brand logos from https://github.com/hschne/lobe-icons-font (codepoints are pinned upstream).
+---Agents without a logo there fall back to `defaults.agent_icons`.
+local lobe_icons = {
+  claude = "\u{F4036}",
+  agy = "\u{F4015}",
+  antigravity = "\u{F4015}",
+  gemini = "\u{F406B}",
+  codex = "\u{F403E}",
+  chatgpt = "\u{F40D0}",
+  openai = "\u{F40D0}",
+  dsh = "\u{F4055}",
+  deepseek = "\u{F4055}",
+  pi = "\u{F413E}",
+  kimi = "\u{F4092}",
+  moonshot = "\u{F40BE}",
+  copilot = "\u{F4070}",
+  qwen = "\u{F40E8}",
+}
+
+---Keywords matched, in order, against agent names that have no icon of their own
+---(e.g. "claude-work"). "copilot" must precede "pi", which it contains.
+local icon_keywords = {
+  "claude",
+  "agy",
+  "antigravity",
+  "deepseek",
+  "dsh",
+  "copilot",
+  "oh-my-pi",
+  "omp",
+  "pi",
+  "kimi",
+  "moonshot",
+  "codex",
+  "chatgpt",
+  "openai",
+  "gemini",
+  "aider",
+  "qwen",
+  "bash",
+  "zsh",
+  "sh",
+}
+
+---@param name string
+---@return string|nil
+local function default_icon(name)
+  return M.get().icon_set == "lobe" and lobe_icons[name] or M.defaults.agent_icons[name]
+end
+
 ---Get the display icon for an agent CLI
 ---@param agent_name? string
 ---@return string icon Empty string if no icon found or configured
@@ -387,42 +427,16 @@ function M.get_agent_icon(agent_name)
     return ""
   end
 
-  -- 1. User's own agents[name].icon, then their agent_icons
-  -- 2. Same two places in the defaults
-  local icon = lookup_agent_attr(M._user, agent_name, "icon", "agent_icons")
-    or lookup_agent_attr(M.defaults, agent_name, "icon", "agent_icons")
+  -- User's own agents[name].icon, then their agent_icons, then the selected icon set
+  local icon = lookup_agent_attr(M._user, agent_name, "icon", "agent_icons") or default_icon(agent_name)
   if icon then
     return icon
   end
 
-  -- 3. Specific alias / keyword checks
   local lower = agent_name:lower()
-  if lower:find("claude", 1, true) then
-    return M.defaults.agent_icons.claude or "✻"
-  elseif lower:find("agy", 1, true) or lower:find("antigravity", 1, true) then
-    return M.defaults.agent_icons.agy or ""
-  elseif lower:find("deepseek", 1, true) or lower:find("dsh", 1, true) then
-    return M.defaults.agent_icons.deepseek or "🐋"
-  elseif lower:find("oh%-my%-pi") or lower:find("omp", 1, true) or lower:find("pi", 1, true) then
-    return M.defaults.agent_icons.pi or "π"
-  elseif lower:find("kimi", 1, true) or lower:find("moonshot", 1, true) then
-    return M.defaults.agent_icons.kimi or "🌙"
-  elseif lower:find("copilot", 1, true) then
-    return M.defaults.agent_icons.copilot or ""
-  elseif lower:find("codex", 1, true) or lower:find("chatgpt", 1, true) or lower:find("openai", 1, true) then
-    return M.defaults.agent_icons.codex or "󰡨"
-  elseif lower:find("gemini", 1, true) then
-    return M.defaults.agent_icons.gemini or "󰛄"
-  elseif lower:find("aider", 1, true) then
-    return M.defaults.agent_icons.aider or "🤖"
-  elseif lower:find("qwen", 1, true) then
-    return M.defaults.agent_icons.qwen or "󰊤"
-  end
-
-  -- 5. Fuzzy fallback if agent_name contains a known agent keyword
-  for known, icon in pairs(M.defaults.agent_icons or {}) do
-    if lower:find(known, 1, true) then
-      return icon
+  for _, keyword in ipairs(icon_keywords) do
+    if lower:find(keyword, 1, true) then
+      return default_icon(keyword) or ""
     end
   end
 

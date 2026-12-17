@@ -23,6 +23,7 @@ Full documentation: [doc/agent-session.txt](doc/agent-session.txt), or `:help ag
 - Neovim 0.9+
 - At least one agent CLI on your `$PATH`
 - A [Nerd Font](https://www.nerdfonts.com/) for agent icons (optional)
+- [lobe-icons-font](https://github.com/hschne/lobe-icons-font) with `icon_set = "lobe"` for real brand logos (optional, see `:help agent-session-agents`)
 
 ## Installation
 
