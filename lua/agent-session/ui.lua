@@ -230,14 +230,23 @@ end
 ---@param s Session
 ---@param index number
 ---@param is_active boolean
+---@param name_cap? number max display width of the name; longer names are cut with "…"
 ---@return string head, string agent_icon, string tail
-local function tab_segments(s, index, is_active)
+local function tab_segments(s, index, is_active, name_cap)
+  local name = s.name
+  if name_cap and vim.fn.strdisplaywidth(name) > name_cap then
+    local n = vim.fn.strchars(name)
+    while n > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(name, 0, n)) + 1 > name_cap do
+      n = n - 1
+    end
+    name = vim.fn.strcharpart(name, 0, n) .. "…"
+  end
   local status_icon = M.get_status_icon(s.status)
   local agent_icon = config.get_agent_icon(s.agent)
   local open = is_active and " [ " or " "
   local close = is_active and " ] " or " "
   local head = open .. status_icon .. " "
-  local tail = (agent_icon ~= "" and " " or "") .. string.format("%d:%s", index, s.name) .. close
+  local tail = (agent_icon ~= "" and " " or "") .. string.format("%d:%s", index, name) .. close
   return head, agent_icon, tail
 end
 
@@ -258,7 +267,7 @@ end
 ---@param ordered Session[]
 ---@param current_session? Session
 ---@param width? number nil = no limit
----@return number lo, number hi
+---@return number lo, number hi, number|nil name_cap set when the active tab alone is wider than `width`
 local function visible_range(ordered, current_session, width)
   local n = #ordered
   if not width then
@@ -277,7 +286,7 @@ local function visible_range(ordered, current_session, width)
   if total <= width - 2 then
     return 1, n
   end
-  local budget = width - 2 - 8 -- room for the two markers
+  local budget = width - 2 - (n > 1 and 8 or 0) -- room for the two markers
   local lo, hi, used = active, active, widths[active]
   local grew = true
   while grew do
@@ -293,7 +302,11 @@ local function visible_range(ordered, current_session, width)
       grew = true
     end
   end
-  return lo, hi
+  -- A tab wider than the window would be cut from the left by Neovim, losing its "[ 3:" head
+  local cap = widths[active] > budget
+      and math.max(1, vim.fn.strdisplaywidth(ordered[active].name) - (widths[active] - budget))
+    or nil
+  return lo, hi, cap
 end
 
 ---Format title chunks for floating window
@@ -329,7 +342,7 @@ function M.format_float_title_chunks(current_session, width)
   local chunks = {}
   table.insert(chunks, { " ", "Normal" })
 
-  local lo, hi = visible_range(ordered, current_session, width)
+  local lo, hi, cap = visible_range(ordered, current_session, width)
   if lo > 1 then
     table.insert(chunks, { "‹" .. (lo - 1) .. " ", "AgentSessionTabDivider" })
   end
@@ -341,7 +354,7 @@ function M.format_float_title_chunks(current_session, width)
 
     local is_active = current_session and (s.id == current_session.id) or false
     local tab_group = is_active and "AgentSessionTabSel" or "AgentSessionTab"
-    local head, agent_icon, tail = tab_segments(s, i, is_active)
+    local head, agent_icon, tail = tab_segments(s, i, is_active, cap)
 
     table.insert(chunks, { head, tab_group })
     if agent_icon ~= "" then
@@ -388,7 +401,7 @@ function M.format_winbar(current_session, width)
   end
 
   local parts = {}
-  local lo, hi = visible_range(ordered, current_session, width)
+  local lo, hi, cap = visible_range(ordered, current_session, width)
   if lo > 1 then
     table.insert(parts, "%#AgentSessionTabDivider#‹" .. (lo - 1) .. " ")
   end
@@ -400,13 +413,14 @@ function M.format_winbar(current_session, width)
 
     local is_active = current_session and (s.id == current_session.id) or false
     local tab_group = is_active and "AgentSessionTabSel" or "AgentSessionTab"
-    local head, agent_icon, tail = tab_segments(s, i, is_active)
+    local head, agent_icon, tail = tab_segments(s, i, is_active, cap)
 
-    table.insert(parts, "%#" .. tab_group .. "#" .. head)
+    -- session names come from user prompts: a bare "%" would invalidate the whole winbar string
+    table.insert(parts, "%#" .. tab_group .. "#" .. head:gsub("%%", "%%%%"))
     if agent_icon ~= "" then
       table.insert(parts, "%#" .. (agent_tab_hl(s.agent, tab_group) or tab_group) .. "#" .. agent_icon)
     end
-    table.insert(parts, "%#" .. tab_group .. "#" .. tail)
+    table.insert(parts, "%#" .. tab_group .. "#" .. tail:gsub("%%", "%%%%"))
   end
   if hi < #ordered then
     table.insert(parts, "%#AgentSessionTabDivider# " .. (#ordered - hi) .. "›")
@@ -952,5 +966,15 @@ function M.select_agent(on_select)
     end
   end)
 end
+
+-- Tab labels are sized to the window, so redraw them when it is resized
+vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+  group = vim.api.nvim_create_augroup("AgentSessionUiResize", { clear = true }),
+  callback = function()
+    if M.is_open() then
+      M.refresh_title()
+    end
+  end,
+})
 
 return M
