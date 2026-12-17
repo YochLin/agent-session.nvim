@@ -1029,7 +1029,8 @@ function M.auto_title(session, text)
     return
   end
   local prompt = M.clean_prompt(text or "")
-  if prompt == "" then
+  -- Slash commands (/clear, /model, ...) are not a topic; wait for a real prompt
+  if prompt == "" or vim.startswith(prompt, "/") then
     return
   end
   session._titled = true
