@@ -996,7 +996,9 @@ end
 ---@return string
 function M.clean_prompt(text)
   local line = ""
-  for l in M.strip_ansi(text):gmatch("[^\n]+") do
+  -- Ink TUIs (Claude Code) pad with NBSP (U+00A0) and zero-width chars (U+200B, U+FEFF), which trim misses
+  text = M.strip_ansi(text):gsub("\194\160", " "):gsub("\226\128\139", ""):gsub("\239\187\191", "")
+  for l in text:gmatch("[^\n]+") do
     -- Box-drawing characters U+2500-U+257F (input box borders of Claude Code etc.)
     l = vim.trim((l:gsub("\226\148[\128-\191]", ""):gsub("\226\149[\128-\191]", "")))
     if l ~= "" then
@@ -1009,6 +1011,11 @@ function M.clean_prompt(text)
       line = vim.trim(line:sub(#p + 1))
       break
     end
+  end
+  -- Leading @file reference would eat the title; keep it if it is the whole prompt
+  local rest = line:gsub("^@%S+%s*", "")
+  if rest ~= "" then
+    line = rest
   end
   return (line:gsub("%s+", " "))
 end
