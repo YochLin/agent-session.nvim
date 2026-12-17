@@ -12,6 +12,12 @@
 ---@field notify_on_exit? boolean Notify when a background session exits (default: true)
 ---@field notifications? AgentSessionNotificationConfig Notification settings
 ---@field persist? AgentSessionPersistConfig Save open sessions per project and restore them after a restart
+---@field auto_title? AgentSessionAutoTitleConfig Name unnamed sessions after their first prompt
+
+---@class AgentSessionAutoTitleConfig
+---@field enabled? boolean Rename unnamed sessions after their first prompt (default: true)
+---@field max_length? number Truncate the title to this many characters (default: 24)
+---@field format? fun(prompt: string, session: Session): string|nil Build the title yourself; return nil to use the default
 
 ---@class AgentSessionKeymapsConfig
 ---@field toggle? string|false Global shortcut to toggle session window (modes: n, t)
@@ -291,6 +297,11 @@ M.defaults = {
     enabled = true, -- Save open sessions per project (cwd at startup) under session_dir/projects
     auto_restore = "ask", -- "ask" (prompt on startup), true (restore silently), false (manual :AgentSessionRestore)
     max_age_days = 30, -- Prune saved files of other projects untouched for this long (0 disables)
+  },
+  auto_title = {
+    enabled = true, -- Rename sessions started without a name after their first prompt
+    max_length = 24, -- Truncate the title to this many characters
+    format = nil, -- function(prompt, session): string|nil, nil falls back to the truncated prompt
   },
 }
 

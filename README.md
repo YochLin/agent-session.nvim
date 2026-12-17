@@ -304,6 +304,12 @@ require("agent-session").setup({
     auto_restore = "ask", -- on startup: "ask" | true (restore silently) | false (only :AgentSessionRestore)
     max_age_days = 30, -- prune other projects' saved files untouched this long (0 = never)
   },
+  auto_title = {
+    enabled = true, -- rename sessions started without a name after their first prompt
+    max_length = 24, -- truncate the title to this many characters
+    format = nil, -- function(prompt, session): string|nil (nil = truncated prompt). Runs on Enter, keep it fast;
+    -- for an async LLM summary return nil and later call require("agent-session.session").rename(session.id, title)
+  },
   session_dir = vim.fn.stdpath("data") .. "/agent-sessions",
 })
 ```
