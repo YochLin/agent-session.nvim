@@ -253,10 +253,54 @@ local function single_segments(s, title)
   return head, agent_icon, tail
 end
 
+---Pick the slice [lo, hi] of tabs that fits `width` columns and always contains the active one.
+---Grows outward from the active tab; the rest are summarized by ‹N / N› markers.
+---@param ordered Session[]
+---@param current_session? Session
+---@param width? number nil = no limit
+---@return number lo, number hi
+local function visible_range(ordered, current_session, width)
+  local n = #ordered
+  if not width then
+    return 1, n
+  end
+  local active, widths, total = 1, {}, n - 1 -- n-1 dividers
+  for i, s in ipairs(ordered) do
+    local is_active = current_session ~= nil and s.id == current_session.id
+    if is_active then
+      active = i
+    end
+    local head, icon, tail = tab_segments(s, i, is_active)
+    widths[i] = vim.fn.strdisplaywidth(head .. icon .. tail)
+    total = total + widths[i]
+  end
+  if total <= width - 2 then
+    return 1, n
+  end
+  local budget = width - 2 - 8 -- room for the two markers
+  local lo, hi, used = active, active, widths[active]
+  local grew = true
+  while grew do
+    grew = false
+    if hi < n and used + 1 + widths[hi + 1] <= budget then
+      hi = hi + 1
+      used = used + 1 + widths[hi]
+      grew = true
+    end
+    if lo > 1 and used + 1 + widths[lo - 1] <= budget then
+      lo = lo - 1
+      used = used + 1 + widths[lo]
+      grew = true
+    end
+  end
+  return lo, hi
+end
+
 ---Format title chunks for floating window
 ---@param current_session? Session
+---@param width? number window width, used to keep the active tab visible
 ---@return table chunks
-function M.format_float_title_chunks(current_session)
+function M.format_float_title_chunks(current_session, width)
   setup_tab_highlights()
   local opts = config.get()
   local ui_opts = opts.ui or {}
@@ -285,8 +329,13 @@ function M.format_float_title_chunks(current_session)
   local chunks = {}
   table.insert(chunks, { " ", "Normal" })
 
-  for i, s in ipairs(ordered) do
-    if i > 1 then
+  local lo, hi = visible_range(ordered, current_session, width)
+  if lo > 1 then
+    table.insert(chunks, { "‹" .. (lo - 1) .. " ", "AgentSessionTabDivider" })
+  end
+  for i = lo, hi do
+    local s = ordered[i]
+    if i > lo then
       table.insert(chunks, { "│", "AgentSessionTabDivider" })
     end
 
@@ -300,6 +349,9 @@ function M.format_float_title_chunks(current_session)
     end
     table.insert(chunks, { tail, tab_group })
   end
+  if hi < #ordered then
+    table.insert(chunks, { " " .. (#ordered - hi) .. "›", "AgentSessionTabDivider" })
+  end
 
   table.insert(chunks, { " ", "Normal" })
   return chunks
@@ -307,8 +359,9 @@ end
 
 ---Format winbar string for split window
 ---@param current_session? Session
+---@param width? number window width, used to keep the active tab visible
 ---@return string
-function M.format_winbar(current_session)
+function M.format_winbar(current_session, width)
   setup_tab_highlights()
   local opts = config.get()
   local ui_opts = opts.ui or {}
@@ -335,8 +388,13 @@ function M.format_winbar(current_session)
   end
 
   local parts = {}
-  for i, s in ipairs(ordered) do
-    if i > 1 then
+  local lo, hi = visible_range(ordered, current_session, width)
+  if lo > 1 then
+    table.insert(parts, "%#AgentSessionTabDivider#‹" .. (lo - 1) .. " ")
+  end
+  for i = lo, hi do
+    local s = ordered[i]
+    if i > lo then
       table.insert(parts, "%#AgentSessionTabDivider#│")
     end
 
@@ -349,6 +407,9 @@ function M.format_winbar(current_session)
       table.insert(parts, "%#" .. (agent_tab_hl(s.agent, tab_group) or tab_group) .. "#" .. agent_icon)
     end
     table.insert(parts, "%#" .. tab_group .. "#" .. tail)
+  end
+  if hi < #ordered then
+    table.insert(parts, "%#AgentSessionTabDivider# " .. (#ordered - hi) .. "›")
   end
 
   return "%=" .. table.concat(parts, "") .. "%#Normal#%="
@@ -417,13 +478,13 @@ function M.refresh_title(session)
       pcall(function()
         vim.wo[M._current_win].winbar = ""
       end)
-      local chunks = M.format_float_title_chunks(active_session)
+      local chunks = M.format_float_title_chunks(active_session, vim.api.nvim_win_get_width(M._current_win))
       pcall(vim.api.nvim_win_set_config, M._current_win, {
         title = chunks,
         title_pos = "center",
       })
     else
-      local winbar_str = M.format_winbar(active_session)
+      local winbar_str = M.format_winbar(active_session, vim.api.nvim_win_get_width(M._current_win))
       pcall(function()
         vim.wo[M._current_win].winbar = winbar_str
       end)
@@ -580,7 +641,7 @@ function M.open(session, open_opts)
   else
     -- Default: float (centered modal)
     local float_opts = get_float_dims(ui_opts, open_opts.position == "float")
-    float_opts.title = M.format_float_title_chunks(session)
+    float_opts.title = M.format_float_title_chunks(session, float_opts.width)
     float_opts.title_pos = "center"
 
     local win = vim.api.nvim_open_win(session.bufnr, true, float_opts)
