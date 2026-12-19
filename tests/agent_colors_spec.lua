@@ -125,5 +125,25 @@ for _, group in ipairs({ "AgentSessionAgentclaudeTab", "AgentSessionAgentclaudeT
   assert(hl.bg == tab.bg and hl.bg ~= nil, group .. " lost the tab background")
 end
 
+-- status icon: its own chunk, colored by status on the active tab's background (text stays tab-colored)
+config.setup({ spinner = { enabled = false } })
+local sel_bg = vim.api.nvim_get_hl(0, { name = "TabLineSel", link = false }).bg
+for status, color in pairs({ running = "f1fa8c", idle = "50fa7b", stopped = "6272a4" }) do
+  s.status = status
+  local icon = ui.get_status_icon(status) .. " "
+  local group
+  for _, c in ipairs(ui.format_float_title_chunks(s)) do
+    if c[1] == icon and c[2]:find("TabSel$") then
+      group = c[2]
+    end
+  end
+  assert(group and group ~= "AgentSessionTabSel", status .. ": status icon not colored")
+  local hl = vim.api.nvim_get_hl(0, { name = group, link = false })
+  assert(hl.fg == tonumber(color, 16), status .. " lost its color")
+  assert(hl.bg == sel_bg and sel_bg ~= nil, status .. " lost the tab background")
+  assert(ui.format_winbar(s):find("%#" .. group .. "#" .. icon, 1, true), status .. ": winbar icon not colored")
+end
+config.setup({})
+
 print("OK")
 vim.cmd("qa!")

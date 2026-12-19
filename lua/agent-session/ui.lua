@@ -28,7 +28,7 @@ end
 ---@return string
 function M.get_status_icon(status)
   local opts = config.get()
-  local icons = opts.status_icons or { running = "⚡", idle = "🟢", stopped = "⚪" }
+  local icons = opts.status_icons or { running = "⚡", idle = "●", stopped = "○" }
   local spinner_cfg = opts.spinner or {}
 
   if status == "running" and spinner_cfg.enabled ~= false then
@@ -206,17 +206,13 @@ local function setup_tab_highlights()
   vim.api.nvim_set_hl(0, "AgentSessionTabStopped", { fg = "#6272a4", default = true })
 end
 
----Composite highlight putting an agent's brand color on a tab's background, so coloring
----the icon doesn't punch a hole in the tab. Returns nil when the agent has no color.
----@param agent string
+---Composite highlight putting `base`'s color on a tab's background, so coloring one piece
+---of the label doesn't punch a hole in the tab. Returns nil when `base` has no color.
+---@param base string|nil
 ---@param tab_group string
 ---@return string|nil
-local function agent_tab_hl(agent, tab_group)
-  local base = config.get_agent_hl(agent)
-  if not base then
-    return nil
-  end
-  local fg = vim.api.nvim_get_hl(0, { name = base, link = false }).fg
+local function tab_hl(base, tab_group)
+  local fg = base and vim.api.nvim_get_hl(0, { name = base, link = false }).fg
   if not fg then
     return nil
   end
@@ -226,12 +222,34 @@ local function agent_tab_hl(agent, tab_group)
   return group
 end
 
----Split a tab label around the agent icon, so the icon can be highlighted on its own
+---An agent's brand color on a tab's background; nil when the agent has no color
+---@param agent string
+---@param tab_group string
+---@return string|nil
+local function agent_tab_hl(agent, tab_group)
+  return tab_hl(config.get_agent_hl(agent), tab_group)
+end
+
+local STATUS_TAB_HL = {
+  running = "AgentSessionTabRunning",
+  idle = "AgentSessionTabIdle",
+  stopped = "AgentSessionTabStopped",
+}
+
+---A status color on a tab's background; plain `tab_group` when the status has none
+---@param status string
+---@param tab_group string
+---@return string
+local function status_tab_hl(status, tab_group)
+  return tab_hl(STATUS_TAB_HL[status], tab_group) or tab_group
+end
+
+---Split a tab label around the status and agent icons, so each can be highlighted on its own
 ---@param s Session
 ---@param index number
 ---@param is_active boolean
 ---@param name_cap? number max display width of the name; longer names are cut with "…"
----@return string head, string agent_icon, string tail
+---@return string head, string status, string agent_icon, string tail
 local function tab_segments(s, index, is_active, name_cap)
   local name = s.name
   if name_cap and vim.fn.strdisplaywidth(name) > name_cap then
@@ -245,21 +263,19 @@ local function tab_segments(s, index, is_active, name_cap)
   local agent_icon = config.get_agent_icon(s.agent)
   local open = is_active and " [ " or " "
   local close = is_active and " ] " or " "
-  local head = open .. status_icon .. " "
   local tail = (agent_icon ~= "" and " " or "") .. string.format("%d:%s", index, name) .. close
-  return head, agent_icon, tail
+  return open, status_icon .. " ", agent_icon, tail
 end
 
----Split the single-session label (tabbar = false) around the agent icon
+---Split the single-session label (tabbar = false) around the status and agent icons
 ---@param s Session
 ---@param title string
----@return string head, string agent_icon, string tail
+---@return string head, string status, string agent_icon, string tail
 local function single_segments(s, title)
   local status_icon = M.get_status_icon(s.status)
   local agent_icon = config.get_agent_icon(s.agent)
-  local head = string.format(" %s[%s] %s ", title, s.name, status_icon)
   local tail = (agent_icon ~= "" and " " or "") .. s.status .. " "
-  return head, agent_icon, tail
+  return string.format(" %s[%s] ", title, s.name), status_icon .. " ", agent_icon, tail
 end
 
 ---Pick the slice [lo, hi] of tabs that fits `width` columns and always contains the active one.
@@ -279,8 +295,8 @@ local function visible_range(ordered, current_session, width)
     if is_active then
       active = i
     end
-    local head, icon, tail = tab_segments(s, i, is_active)
-    widths[i] = vim.fn.strdisplaywidth(head .. icon .. tail)
+    local head, status, icon, tail = tab_segments(s, i, is_active)
+    widths[i] = vim.fn.strdisplaywidth(head .. status .. icon .. tail)
     total = total + widths[i]
   end
   if total <= width - 2 then
@@ -322,15 +338,19 @@ function M.format_float_title_chunks(current_session, width)
     if not current_session then
       return { { ui_opts.title or " Agent Session ", "AgentSessionTabSel" } }
     end
-    local head, agent_icon, tail = single_segments(current_session, ui_opts.title or "Agent Session")
-    if agent_icon == "" then
-      return { { head .. tail, "AgentSessionTabSel" } }
-    end
-    return {
+    local head, status, agent_icon, tail = single_segments(current_session, ui_opts.title or "Agent Session")
+    local chunks = {
       { head, "AgentSessionTabSel" },
-      { agent_icon, agent_tab_hl(current_session.agent, "AgentSessionTabSel") or "AgentSessionTabSel" },
-      { tail, "AgentSessionTabSel" },
+      { status, status_tab_hl(current_session.status, "AgentSessionTabSel") },
     }
+    if agent_icon ~= "" then
+      table.insert(chunks, {
+        agent_icon,
+        agent_tab_hl(current_session.agent, "AgentSessionTabSel") or "AgentSessionTabSel",
+      })
+    end
+    table.insert(chunks, { tail, "AgentSessionTabSel" })
+    return chunks
   end
 
   local ordered = session_mod.get_ordered()
@@ -354,9 +374,10 @@ function M.format_float_title_chunks(current_session, width)
 
     local is_active = current_session and (s.id == current_session.id) or false
     local tab_group = is_active and "AgentSessionTabSel" or "AgentSessionTab"
-    local head, agent_icon, tail = tab_segments(s, i, is_active, cap)
+    local head, status, agent_icon, tail = tab_segments(s, i, is_active, cap)
 
     table.insert(chunks, { head, tab_group })
+    table.insert(chunks, { status, status_tab_hl(s.status, tab_group) })
     if agent_icon ~= "" then
       table.insert(chunks, { agent_icon, agent_tab_hl(s.agent, tab_group) or tab_group })
     end
@@ -383,15 +404,13 @@ function M.format_winbar(current_session, width)
     if not current_session then
       return "%=" .. (ui_opts.title or " Agent Session ") .. "%="
     end
-    local head, agent_icon, tail = single_segments(current_session, ui_opts.title or "Agent Session")
-    if agent_icon == "" then
-      return "%=" .. head .. tail .. "%="
-    end
-    -- This branch sets no group of its own, so the icon borrows WinBar's background
+    local head, status, agent_icon, tail = single_segments(current_session, ui_opts.title or "Agent Session")
+    -- This branch sets no group of its own, so the icons borrow WinBar's background
     -- and %* restores the winbar's own highlight afterwards.
-    local hl = agent_tab_hl(current_session.agent, "WinBar")
+    local status_part = "%#" .. status_tab_hl(current_session.status, "WinBar") .. "#" .. status .. "%*"
+    local hl = agent_icon ~= "" and agent_tab_hl(current_session.agent, "WinBar")
     local icon_part = hl and ("%#" .. hl .. "#" .. agent_icon .. "%*") or agent_icon
-    return "%=" .. head .. icon_part .. tail .. "%="
+    return "%=" .. head .. status_part .. icon_part .. tail .. "%="
   end
 
   local ordered = session_mod.get_ordered()
@@ -413,10 +432,11 @@ function M.format_winbar(current_session, width)
 
     local is_active = current_session and (s.id == current_session.id) or false
     local tab_group = is_active and "AgentSessionTabSel" or "AgentSessionTab"
-    local head, agent_icon, tail = tab_segments(s, i, is_active, cap)
+    local head, status, agent_icon, tail = tab_segments(s, i, is_active, cap)
 
     -- session names come from user prompts: a bare "%" would invalidate the whole winbar string
     table.insert(parts, "%#" .. tab_group .. "#" .. head:gsub("%%", "%%%%"))
+    table.insert(parts, "%#" .. status_tab_hl(s.status, tab_group) .. "#" .. status:gsub("%%", "%%%%"))
     if agent_icon ~= "" then
       table.insert(parts, "%#" .. (agent_tab_hl(s.agent, tab_group) or tab_group) .. "#" .. agent_icon)
     end
@@ -871,7 +891,7 @@ function M.select_session(on_select, opts_or_prompt)
   local all = session_mod.get_all()
   local cur_sess = session_mod.get_current()
   local opts = config.get()
-  local icons = opts.status_icons or { running = "⚡", idle = "🟢", stopped = "⚪" }
+  local icons = opts.status_icons or { running = "⚡", idle = "●", stopped = "○" }
 
   local running_sessions = {}
   local idle_sessions = {}
