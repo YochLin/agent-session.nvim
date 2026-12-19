@@ -275,8 +275,8 @@ M.defaults = {
   },
   status_icons = {
     running = "⚡",
-    idle = "🟢",
-    stopped = "⚪",
+    idle = "●",
+    stopped = "○",
   },
   hooks = {
     on_session_start = nil,

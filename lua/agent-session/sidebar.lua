@@ -51,7 +51,7 @@ function M.render()
       return ui_mod.get_status_icon(status)
     end
     local opts = config.get()
-    local icons = opts.status_icons or { running = "⚡", idle = "🟢", stopped = "⚪" }
+    local icons = opts.status_icons or { running = "⚡", idle = "●", stopped = "○" }
     return icons[status] or "•"
   end
 

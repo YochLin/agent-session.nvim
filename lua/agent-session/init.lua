@@ -297,7 +297,7 @@ function M.cycle_session(direction, opts)
 
   if opts.notify == true then
     local cfg = config.get()
-    local icons = cfg.status_icons or { running = "⚡", idle = "🟢", stopped = "⚪" }
+    local icons = cfg.status_icons or { running = "⚡", idle = "●", stopped = "○" }
     local icon = icons[target.status] or ""
     local agent_icon = config.get_agent_icon(target.agent)
     local agent_label = agent_icon ~= "" and (agent_icon .. " " .. target.agent) or target.agent
@@ -358,7 +358,7 @@ function M.goto_session(index, opts)
 
   if opts.notify == true then
     local cfg = config.get()
-    local icons = cfg.status_icons or { running = "⚡", idle = "🟢", stopped = "⚪" }
+    local icons = cfg.status_icons or { running = "⚡", idle = "●", stopped = "○" }
     local icon = icons[target.status] or ""
     local agent_icon = config.get_agent_icon(target.agent)
     local agent_label = agent_icon ~= "" and (agent_icon .. " " .. target.agent) or target.agent
@@ -862,7 +862,7 @@ function M.status()
     icon = ui_mod.get_status_icon(cur.status)
   else
     local opts = config.get()
-    local icons = opts.status_icons or { running = "⚡", idle = "🟢", stopped = "⚪" }
+    local icons = opts.status_icons or { running = "⚡", idle = "●", stopped = "○" }
     icon = icons[cur.status] or ""
   end
   return string.format("%s %s", icon, cur.status)
