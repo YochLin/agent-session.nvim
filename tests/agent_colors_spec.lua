@@ -3,6 +3,13 @@ local config = require("agent-session.config")
 local session = require("agent-session.session")
 local sidebar = require("agent-session.sidebar")
 
+-- Rovo uses the same icon in the picker and in notifications, even without a logo font.
+local rovo = config.get().agents.rovo
+assert(rovo and rovo.cmd == "rovo" and vim.deep_equal(rovo.args, {}), "expected the standalone Rovo CLI")
+assert(config.get_agent_hl("rovo") == "AgentSessionAgentrovo")
+assert(config.get_agent_icon("rovo") ~= "" and config.get_agent_icon("rovo-work") == config.get_agent_icon("rovo"))
+assert(config.get_notification_icon("rovo") == config.get_agent_icon("rovo"))
+
 -- hl resolution
 assert(config.get_agent_hl("claude") == "AgentSessionAgentclaude")
 assert(vim.api.nvim_get_hl(0, { name = "AgentSessionAgentclaude" }).fg == tonumber("d97757", 16))

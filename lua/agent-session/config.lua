@@ -115,6 +115,8 @@ M.defaults = {
     aider = "🤖",
     -- Qwen
     qwen = "󰋘",
+    -- Atlassian Rovo
+    rovo = "◆",
     -- Shell
     sh = "",
     bash = "",
@@ -140,6 +142,7 @@ M.defaults = {
     copilot = "#8957e5",
     aider = "#14b8a6",
     qwen = "#615ced",
+    rovo = "#388bff",
     sh = "#6272a4",
     bash = "#6272a4",
     zsh = "#6272a4",
@@ -226,6 +229,11 @@ M.defaults = {
     },
     aider = {
       cmd = "aider",
+      args = {},
+      env = {},
+    },
+    rovo = {
+      cmd = "rovo",
       args = {},
       env = {},
     },
@@ -408,6 +416,7 @@ local icon_keywords = {
   "gemini",
   "aider",
   "qwen",
+  "rovo",
   "bash",
   "zsh",
   "sh",
