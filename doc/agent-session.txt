@@ -128,8 +128,8 @@ set by default: >lua
 4. AGENTS                                               *agent-session-agents*
 
 Preconfigured agents: `claude`, `codex`, `gemini`, `copilot`, `aider`, `kimi`,
-`deepseek`, `dsh`, `pi`, `omp`, `agy`, and `sh` (your shell). Any other command
-on your `$PATH` also works by name.
+`deepseek`, `dsh`, `pi`, `omp`, `agy`, `rovo` (Atlassian Rovo CLI), and `sh`
+(your shell). Any other command on your `$PATH` also works by name.
 
 Add or override agents: >lua
     agents = {
